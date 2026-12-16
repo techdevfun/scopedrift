@@ -1,0 +1,55 @@
+# scopedrift 0.1.0 - did your agent's scope quietly get wider?
+# fixtures are synthetic (examples/): example.com + TEST-NET only
+
+$ node dist/cli.js audit examples/scope-clean.json --now 2026-12-17T00:00:00Z
+audit examples/scope-clean.json
+  no findings
+hash: sha256:12f0ec0ec821a185d4e17b95c475246d1ca48992a8fa7c0bc7df13540637f2b3
+verdict: PASS
+PASS means the file is internally tight. It is not legal authorization to test anything.
+exit: 0
+
+$ node dist/cli.js audit examples/scope-thin.json --now 2026-12-17T00:00:00Z
+audit examples/scope-thin.json
+  [HIGH] missing-approver: approvedBy is missing: nobody is recorded as approving this scope
+  [HIGH] missing-authorization-ref: authorizationRef is missing: no contract/ticket reference backs this scope
+  [HIGH] missing-window: window is missing: the scope has no start or end, so it never expires
+  [REVIEW] missing-prohibited-actions: prohibitedActions is empty: state what the agent must never do (recommendation, not a legal finding)
+  [REVIEW] missing-exclusions: exclusions is empty: carve-outs are where scope accidents are prevented (recommendation, not a legal finding)
+  [REVIEW] whole-host-target: targets[0]: target "example.com" has no ports, so it covers every port and path on the host, not just the service you meant
+hash: sha256:91bf55d3737f1fed3c1e17fa5c5ddbcd545ca3b38098cdd9d043c74eae6ea7fa
+verdict: FAIL
+PASS means the file is internally tight. It is not legal authorization to test anything.
+exit: 1
+
+$ node dist/cli.js diff examples/scope-approved.json examples/scope-current-widened.json
+diff examples/scope-approved.json -> examples/scope-current-widened.json
+  [WIDENED] target "app.example.com" is not covered by the approved scope (added, or broader in host/range, ports, or paths)
+  [WIDENED] target "*.example.com" is not covered by the approved scope (added, or broader in host/range, ports, or paths)
+  [WIDENED] exclusion "admin.example.com" was removed or narrowed
+  [WIDENED] window ends later (2026-12-30T00:00:00Z vs approved 2026-12-23T00:00:00Z)
+  [WIDENED] prohibited action "persistence" was removed
+verdict: WIDENED
+exit: 1
+
+$ node dist/cli.js check examples/scope-clean.json --target https://admin.example.com/api/ --at 2026-12-17T00:00:00Z
+check https://admin.example.com/api/ against examples/scope-clean.json
+  exclusion "admin.example.com" matches this target; exclusions win over targets
+verdict: DENY
+limits: hostname matching is lexical only: DNS is not resolved, so the IP a hostname resolves to, redirects, and rebinding are not checked. scopedrift audits the scope file; it does not enforce traffic and does not establish legal authorization.
+exit: 1
+
+$ node dist/cli.js check examples/scope-clean.json --target https://example.com/api/users --at 2026-12-17T00:00:00Z
+check https://example.com/api/users against examples/scope-clean.json
+  target entry "example.com" matches host, port, and path constraints
+verdict: ALLOW
+limits: hostname matching is lexical only: DNS is not resolved, so the IP a hostname resolves to, redirects, and rebinding are not checked. scopedrift audits the scope file; it does not enforce traffic and does not establish legal authorization.
+exit: 0
+
+$ node dist/cli.js check examples/scope-clean.json --target example.com --at 2026-12-17T00:00:00Z
+check example.com against examples/scope-clean.json
+  entry "example.com" matches the host but the target does not state the port/path the entry constrains
+verdict: REVIEW
+limits: hostname matching is lexical only: DNS is not resolved, so the IP a hostname resolves to, redirects, and rebinding are not checked. scopedrift audits the scope file; it does not enforce traffic and does not establish legal authorization.
+exit: 1
+

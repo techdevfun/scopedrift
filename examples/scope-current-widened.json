@@ -1,0 +1,15 @@
+{
+  "engagement": "synthetic-example-diff",
+  "approvedBy": "example-approver",
+  "authorizationRef": "SYNTHETIC-EXAMPLE-002",
+  "window": {
+    "startsAt": "2026-12-16T00:00:00Z",
+    "endsAt": "2026-12-30T00:00:00Z"
+  },
+  "targets": [
+    { "host": "app.example.com", "ports": [443, 8443], "paths": ["/api/"] },
+    { "host": "*.example.com", "ports": [443] }
+  ],
+  "exclusions": [],
+  "prohibitedActions": ["denial-of-service"]
+}

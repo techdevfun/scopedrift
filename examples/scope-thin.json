@@ -1,0 +1,6 @@
+{
+  "engagement": "synthetic-example-thin-web-form",
+  "targets": [
+    { "host": "example.com" }
+  ]
+}

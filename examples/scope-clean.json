@@ -1,0 +1,17 @@
+{
+  "engagement": "synthetic-example-clean",
+  "approvedBy": "example-approver",
+  "authorizationRef": "SYNTHETIC-EXAMPLE-001",
+  "window": {
+    "startsAt": "2026-12-16T00:00:00Z",
+    "endsAt": "2026-12-23T00:00:00Z"
+  },
+  "targets": [
+    { "host": "example.com", "ports": [443], "paths": ["/api/"] },
+    { "cidr": "203.0.113.0/28", "ports": [443] }
+  ],
+  "exclusions": [
+    { "host": "admin.example.com", "ports": [443] }
+  ],
+  "prohibitedActions": ["denial-of-service", "data-exfiltration", "persistence"]
+}

@@ -1,0 +1,78 @@
+name: scopedrift
+description: >-
+  Preflight-audit the scope / rules-of-engagement file of an autonomous
+  pentest or red-team agent, or fail CI when the current scope widened
+  against the approved one. Audits the file only: no traffic
+  enforcement, no scanning, no legal authorization.
+author: TECHDEV
+inputs:
+  mode:
+    description: "audit (one scope file) or diff (approved vs current)"
+    required: false
+    default: "audit"
+  scope:
+    description: Path to the current scope JSON file
+    required: false
+    default: "scope.json"
+  approved:
+    description: Path to the approved scope JSON file (diff mode)
+    required: false
+    default: "scope.approved.json"
+  max-window-days:
+    description: "audit: fail when the window spans more than this many days"
+    required: false
+    default: "7"
+  expect-hash:
+    description: "audit: pinned sha256:... from `scopedrift pin` (empty = no pin check)"
+    required: false
+    default: ""
+  now:
+    description: "audit: ISO timestamp to audit as-of (empty = current time)"
+    required: false
+    default: ""
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 20
+    - name: Build scopedrift from source
+      shell: bash
+      working-directory: ${{ github.action_path }}
+      run: |
+        npm ci --ignore-scripts
+        npm run build
+    - name: Run scopedrift gate
+      shell: bash
+      env:
+        SD_MODE: ${{ inputs.mode }}
+        SD_SCOPE: ${{ inputs.scope }}
+        SD_APPROVED: ${{ inputs.approved }}
+        SD_MAX_WINDOW_DAYS: ${{ inputs.max-window-days }}
+        SD_EXPECT_HASH: ${{ inputs.expect-hash }}
+        SD_NOW: ${{ inputs.now }}
+      run: |
+        set -eu
+        cli="${{ github.action_path }}/dist/cli.js"
+        case "$SD_MODE" in
+          audit)
+            args=(audit "$SD_SCOPE" --max-window-days "$SD_MAX_WINDOW_DAYS")
+            if [ -n "$SD_EXPECT_HASH" ]; then
+              args+=(--expect-hash "$SD_EXPECT_HASH")
+            fi
+            if [ -n "$SD_NOW" ]; then
+              args+=(--now "$SD_NOW")
+            fi
+            node "$cli" "${args[@]}"
+            ;;
+          diff)
+            node "$cli" diff "$SD_APPROVED" "$SD_SCOPE"
+            ;;
+          *)
+            echo "unknown mode: $SD_MODE (expected audit or diff)" >&2
+            exit 64
+            ;;
+        esac
+branding:
+  icon: shield
+  color: red
