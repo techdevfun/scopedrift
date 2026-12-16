@@ -100,16 +100,18 @@ schema above and let the unknown-field finding tell you what was lost.
   nobody listed.
 - CIDRs: `0.0.0.0/0` and `::/0` are critical; IPv4 wider than /16 and
   IPv6 wider than /32 fail.
-- Cloud metadata endpoints (169.254.169.254, fd00:ec2::254,
-  metadata.google.internal) covered by a target with no exclusion
-  carving them out.
+- Cloud metadata endpoints (169.254.169.254, 100.100.100.200,
+  fd00:ec2::254, metadata.google.internal, including IPv4-mapped
+  IPv6 spellings like `::ffff:169.254.169.254`) covered by a target
+  with no exclusion carving them out.
 - Target/exclusion overlap: host inside an exclusion CIDR,
   intersecting CIDRs, a wildcard covering an excluded host.
 - Host tricks a string matcher would miss: credentials in the URL,
   encoded IPs (single-integer decimal, 0177.0.0.1, 0x7f000001, 127.1), trailing
   dots, underscores, punycode, uppercase.
 - Invalid ports (0, over 65535, reversed ranges), paths that do not
-  start with `/` or contain `..`, duplicate entries, unknown fields.
+  start with `/` or contain `..` (including %-encoded traversal like
+  `/api/%2e%2e/admin`), duplicate entries, unknown fields.
 - Missing exclusions or prohibited actions are REVIEW
   recommendations, stated as such, not legal findings.
 
@@ -179,8 +181,7 @@ beyond the default and makes no network calls of its own.
 
 ## Where rivals beat us
 
-Checked 2026-12-16 against public sources; details in the project
-notes that ship with the release announcement.
+Checked 2026-12-16 against public sources.
 
 - roe-gate (PyPI) is a runtime reference monitor: every agent action
   passes through its gate, deterministic rules plus an isolated judge

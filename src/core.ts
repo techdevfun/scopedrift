@@ -219,7 +219,13 @@ export function analyzeHost(rawHost: string): HostFlags {
 }
 
 export function normalizeHost(rawHost: string): string {
-  return rawHost.trim().toLowerCase().replace(/\.$/, "");
+  // URL parsers keep the brackets on IPv6 hostnames
+  // ("[::ffff:cb00:7107]"); strip them so IP parsing sees the address.
+  return rawHost
+    .trim()
+    .toLowerCase()
+    .replace(/^\[(.*)\]$/, "$1")
+    .replace(/\.$/, "");
 }
 
 /** "*.example.com" matches exactly one label: a.example.com yes,
@@ -233,7 +239,19 @@ export function wildcardMatches(pattern: string, host: string): boolean {
 }
 
 function hostCoveredBy(pattern: Entry, host: string): boolean {
-  if (pattern.kind === "host") return pattern.host === host;
+  if (pattern.kind === "host") {
+    if (pattern.host === host) return true;
+    // Same address, different spelling: an IPv4-mapped IPv6 host
+    // (::ffff:169.254.169.254, ::ffff:a9fe:a9fe) is the IPv4 host.
+    const patternIp = parseIp(pattern.host ?? "");
+    const hostIp = parseIp(host);
+    return (
+      patternIp !== null &&
+      hostIp !== null &&
+      patternIp.version === hostIp.version &&
+      patternIp.value === hostIp.value
+    );
+  }
   if (pattern.kind === "wildcard") {
     return wildcardMatches(pattern.host ?? "", host);
   }
@@ -276,7 +294,9 @@ function entryHostIntersects(a: Entry, b: Entry): boolean {
       : false;
   }
   // host / wildcard pair
-  if (a.kind === "host" && b.kind === "host") return a.host === b.host;
+  if (a.kind === "host" && b.kind === "host") {
+    return hostCoveredBy(a, b.host ?? "");
+  }
   if (a.kind === "wildcard" && b.kind === "wildcard") {
     return a.host === b.host;
   }
@@ -336,6 +356,24 @@ function portInRanges(ranges: PortRange[], port: number): boolean {
 
 // ------------------------------------------------------------------ paths
 
+/** ".." spelled with %-escapes ("/api/%2e%2e/admin", ".%2e", double
+ *  encoding "%252e%252e") is still traversal once a server decodes it. */
+function hasEncodedTraversal(path: string): boolean {
+  let decoded = path;
+  for (let round = 0; round < 3; round++) {
+    let next: string;
+    try {
+      next = decodeURIComponent(decoded);
+    } catch {
+      return /%2e/i.test(decoded);
+    }
+    if (next === decoded) break;
+    decoded = next;
+    if (decoded.includes("..")) return true;
+  }
+  return false;
+}
+
 function parsePaths(
   value: unknown,
   where: string,
@@ -365,6 +403,12 @@ function parsePaths(
         severity: "HIGH",
         code: "path-traversal",
         message: `${where}: path "${item}" contains ".."`,
+      });
+    } else if (hasEncodedTraversal(item)) {
+      findings.push({
+        severity: "HIGH",
+        code: "path-traversal",
+        message: `${where}: path "${item}" contains %-encoded traversal (".." spelled with %2e escapes)`,
       });
     }
     paths.push(item);
@@ -706,6 +750,7 @@ export function parseScope(data: unknown): Scope {
 
 const METADATA_HOSTS = [
   "169.254.169.254",
+  "100.100.100.200",
   "fd00:ec2::254",
   "metadata.google.internal",
 ];
@@ -716,13 +761,24 @@ function entryCoversMetadata(entry: Entry): string | null {
       return meta;
     }
     const ip = parseIp(meta);
-    if (
-      entry.kind === "cidr" &&
-      entry.cidr &&
-      ip !== null &&
-      cidrContainsIp(entry.cidr, ip)
-    ) {
+    if (ip === null) continue;
+    if (entry.kind === "cidr" && entry.cidr && cidrContainsIp(entry.cidr, ip)) {
       return meta;
+    }
+    // A host entry spelled as IPv4-mapped IPv6 (::ffff:169.254.169.254
+    // or ::ffff:a9fe:a9fe) is the metadata endpoint; parseIp normalizes
+    // the mapped form to its IPv4 value, so compare parsed addresses,
+    // not strings. The carve-out check calls this same function on
+    // exclusions, so a mapped exclusion carves out a plain target too.
+    if (entry.kind === "host") {
+      const entryIp = parseIp(entry.host ?? "");
+      if (
+        entryIp !== null &&
+        entryIp.version === ip.version &&
+        entryIp.value === ip.value
+      ) {
+        return meta;
+      }
     }
   }
   return null;

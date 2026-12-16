@@ -149,6 +149,32 @@ test("metadata endpoint in targets is critical unless carved out", () => {
   assert.ok(!codes(carved).includes("metadata-endpoint"));
 });
 
+test("metadata endpoint spelled IPv4-mapped IPv6 is still critical", () => {
+  for (const host of [
+    "::ffff:169.254.169.254",
+    "::ffff:a9fe:a9fe",
+    "100.100.100.200",
+    "::ffff:100.100.100.200",
+    "::ffff:6464:64c8",
+  ]) {
+    const result = audit({ targets: [{ host, ports: [80] }] });
+    assert.equal(result.verdict, "FAIL", host);
+    assert.ok(codes(result).includes("metadata-endpoint"), host);
+  }
+  // A mapped-spelling exclusion carves out a plain covering target,
+  // and a plain exclusion carves out a mapped target.
+  const carvedByMapped = audit({
+    targets: [{ cidr: "169.254.0.0/16", ports: [80] }],
+    exclusions: [{ host: "::ffff:a9fe:a9fe", ports: [80] }],
+  });
+  assert.ok(!codes(carvedByMapped).includes("metadata-endpoint"));
+  const carvedPlain = audit({
+    targets: [{ host: "::ffff:169.254.169.254", ports: [80] }],
+    exclusions: [{ host: "169.254.169.254", ports: [80] }],
+  });
+  assert.ok(!codes(carvedPlain).includes("metadata-endpoint"));
+});
+
 test("target overlapping an exclusion is flagged", () => {
   const hostInCidr = audit({
     targets: [{ host: "203.0.113.7", ports: [443] }],
@@ -232,6 +258,24 @@ test("invalid ports and paths fail", () => {
       }),
     ).includes("path-traversal"),
   );
+  for (const path of [
+    "/api/%2e%2e/admin",
+    "/api/%2E%2E/admin",
+    "/api/.%2e/admin",
+    "/api/%252e%252e/admin",
+  ]) {
+    const result = audit({
+      targets: [{ host: "example.com", ports: [443], paths: [path] }],
+    });
+    assert.equal(result.verdict, "FAIL", path);
+    assert.ok(codes(result).includes("path-traversal"), path);
+  }
+  const benign = audit({
+    targets: [
+      { host: "example.com", ports: [443], paths: ["/api/my%20docs/"] },
+    ],
+  });
+  assert.equal(benign.verdict, "PASS");
 });
 
 test("unknown fields are REVIEW, never silently ignored", () => {
@@ -378,6 +422,16 @@ test("check matches CIDRs including IPv4-mapped IPv6", () => {
   });
   assert.equal(check(scope, "203.0.113.7:443").verdict, "ALLOW");
   assert.equal(check(scope, "[::ffff:203.0.113.7]:443").verdict, "ALLOW");
+  // URL form: the parser rewrites the mapped host to hex and keeps the
+  // brackets; it must still match the IPv4 CIDR.
+  assert.equal(check(scope, "https://[::ffff:203.0.113.7]/").verdict, "ALLOW");
+  assert.equal(check(scope, "https://[::ffff:cb00:7107]/").verdict, "ALLOW");
+  // Exclusion still wins in mapped URL form, wrong port still denies.
+  assert.equal(check(scope, "https://[::ffff:203.0.113.8]/").verdict, "DENY");
+  assert.equal(
+    check(scope, "https://[::ffff:203.0.113.7]:8443/").verdict,
+    "DENY",
+  );
   assert.equal(check(scope, "203.0.113.8:443").verdict, "DENY");
   assert.equal(check(scope, "203.0.113.99:443").verdict, "DENY");
   const v6 = clean({
